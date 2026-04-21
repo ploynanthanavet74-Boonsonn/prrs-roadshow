@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 150" width="140" height="150">
+  <!-- 5-petal rosette -->
+  <g transform="translate(70,60)" fill="#8BC34A">
+    <circle cx="0"   cy="-30" r="24"/>
+    <circle cx="28"  cy="-8"  r="24"/>
+    <circle cx="17"  cy="26"  r="24"/>
+    <circle cx="-17" cy="26"  r="24"/>
+    <circle cx="-28" cy="-8"  r="24"/>
+  </g>
+  <!-- Inner upward white triangle -->
+  <polygon points="70,40 86,70 54,70" fill="white"/>
+  <!-- Company name -->
+  <text x="70" y="130"
+        text-anchor="middle"
+        font-family="'Arial Black', 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-weight="900"
+        font-size="22"
+        letter-spacing="1.5"
+        fill="#7CB342">BETAGRO</text>
+</svg>

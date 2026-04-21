@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CPF Sow Farm - PRRS Status Analysis</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    margin: 0;
+    padding: 24px;
+    background: #f5f7fa;
+    color: #1f2937;
+  }
+  .container { max-width: 1200px; margin: 0 auto; }
+  header {
+    background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+    color: white;
+    padding: 28px 32px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  header h1 { margin: 0 0 6px 0; font-size: 28px; }
+  header p { margin: 0; opacity: 0.9; font-size: 14px; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    border-left: 6px solid;
+  }
+  .kpi .label { font-size: 13px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+  .kpi .value { font-size: 32px; font-weight: 700; margin: 8px 0 4px 0; }
+  .kpi .pct { font-size: 13px; color: #6b7280; }
+  .kpi.unstable   { border-color: #DC2626; }
+  .kpi.active     { border-color: #FACC15; }
+  .kpi.inactive   { border-color: #A7E5B8; }
+  .kpi.free       { border-color: #808B96; }
+  .kpi.total      { border-color: #1e3a8a; }
+
+  .card {
+    background: white;
+    padding: 24px;
+    border-radius: 12px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    margin-bottom: 24px;
+  }
+  .card h2 {
+    margin: 0 0 6px 0;
+    font-size: 20px;
+    color: #111827;
+  }
+  .card .subtitle {
+    color: #6b7280;
+    font-size: 14px;
+    margin: 0 0 20px 0;
+  }
+  .chart-wrap { position: relative; height: 420px; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 900px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .legend-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    margin-right: 6px;
+    vertical-align: middle;
+    border: 1px solid rgba(0,0,0,0.08);
+  }
+  .analysis { line-height: 1.65; }
+  .analysis h3 { color: #1e3a8a; margin-top: 20px; margin-bottom: 8px; font-size: 16px; }
+  .analysis ul { margin: 8px 0 8px 20px; padding: 0; }
+  .analysis li { margin-bottom: 6px; }
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-right: 4px;
+  }
+  .tag.red    { background: #FEE2E2; color: #991B1B; }
+  .tag.yellow { background: #FEF3C7; color: #854D0E; }
+  .tag.green  { background: #DCFCE7; color: #166534; }
+  .tag.grey   { background: #E5E7EB; color: #374151; }
+  footer {
+    text-align: center;
+    color: #9ca3af;
+    font-size: 12px;
+    margin-top: 24px;
+  }
+  /* Map styles */
+  #mapWrap { position: relative; height: 620px; border-radius: 10px; overflow: hidden; border: 1px solid #e5e7eb; }
+  #farmMap { width: 100%; height: 100%; }
+  .map-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  .map-controls .filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 20px;
+    border: 1.5px solid #d1d5db;
+    background: white;
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .map-controls .filter-btn:hover { background: #f3f4f6; }
+  .map-controls .filter-btn.active { color: white; border-color: transparent; }
+  .map-controls .filter-btn.active.unstable { background: #DC2626; }
+  .map-controls .filter-btn.active.active    { background: #CA8A04; }
+  .map-controls .filter-btn.active.inactive  { background: #6FCF97; }
+  .map-controls .filter-btn.active.free      { background: #5D6D7E; }
+  .map-controls .filter-btn.active.all       { background: #1e3a8a; }
+  .map-controls .filter-btn .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 1px solid rgba(0,0,0,0.15);
+  }
+  .map-legend {
+    background: rgba(255,255,255,0.95);
+    padding: 10px 12px;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .map-legend .row { display: flex; align-items: center; gap: 8px; }
+  .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
+  .leaflet-popup-content b { color: #1e3a8a; }
+  .pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    color: white;
+    margin-left: 4px;
+  }
+  .pill.unstable { background: #DC2626; }
+  .pill.active   { background: #CA8A04; }
+  .pill.inactive { background: #6FCF97; color: #1f2937; }
+  .pill.free     { background: #5D6D7E; }
+
+  /* ---- Two-Site Multi-loci concept diagram ---- */
+  .concept-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.1fr;
+    gap: 18px;
+  }
+  @media (max-width: 950px) {
+    .concept-grid { grid-template-columns: 1fr; }
+  }
+  .concept-col { display: flex; flex-direction: column; }
+  .concept-head {
+    background: #1e3a8a;
+    color: white;
+    text-align: center;
+    padding: 10px 12px;
+    border-radius: 10px 10px 0 0;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.3px;
+  }
+  .concept-body {
+    border: 2px solid #1e3a8a;
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    padding: 14px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 340px;
+    background: white;
+  }
+  .site-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .site-grid.single-sow {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .site-box {
+    border: 1.5px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 6px;
+    background: linear-gradient(180deg, #fafafa 0%, #f1f5f9 100%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: #475569;
+    justify-content: center;
+    min-height: 52px;
+  }
+  .site-box.sow-big {
+    grid-column: span 1;
+    min-width: 90%;
+    background: linear-gradient(180deg, #fff 0%, #fef3c7 100%);
+    border-color: #d97706;
+  }
+  .arrow-down {
+    text-align: center;
+    color: #DC2626;
+    font-size: 26px;
+    line-height: 1;
+    margin: 4px 0 6px;
+  }
+  .pct-bar {
+    background: linear-gradient(90deg, #1e3a8a 0%, #3b82f6 100%);
+    color: white;
+    text-align: center;
+    padding: 10px 0;
+    font-size: 22px;
+    font-weight: 800;
+    border-radius: 8px;
+    margin-top: 8px;
+    letter-spacing: 0.5px;
+  }
+  .problem-head {
+    background: #1e3a8a;
+    color: white;
+    text-align: center;
+    padding: 10px 12px;
+    border-radius: 10px 10px 0 0;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .problem-body {
+    background: linear-gradient(135deg, #fefce8 0%, #fef3c7 100%);
+    border: 2px solid #f59e0b;
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    padding: 20px 24px;
+    min-height: 340px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .problem-body ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 18px;
+    color: #1e3a8a;
+    font-weight: 600;
+    line-height: 1.9;
+  }
+  .problem-body li {
+    padding-left: 22px;
+    position: relative;
+    margin-bottom: 6px;
+  }
+  .problem-body li::before {
+    content: "—";
+    position: absolute;
+    left: 0;
+    color: #1e3a8a;
+    font-weight: 900;
+  }
+  /* shed/sow emoji styling */
+  .farm-icon {
+    font-size: 20px;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.15));
+  }
+  .farm-icon.big { font-size: 36px; }
+
+  /* Navigation button to CPF Production System page */
+  .nav-row {
+    margin-bottom: 24px;
+  }
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+    color: white;
+    text-decoration: none;
+    padding: 18px 24px;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25);
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .nav-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(30, 58, 138, 0.35);
+  }
+  .nav-btn .nav-icon {
+    font-size: 36px;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,0.2));
+  }
+  .nav-btn .nav-text { display: flex; flex-direction: column; }
+  .nav-btn .nav-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .nav-btn .nav-sub {
+    font-size: 13px;
+    opacity: 0.9;
+    margin-top: 2px;
+  }
+
+  /* PRRS Herd Classification Reference table */
+  .herd-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 14px;
+    min-width: 860px;
+  }
+  .herd-table thead th {
+    background: #5a8fa8;
+    color: white;
+    font-weight: 700;
+    padding: 10px 8px;
+    text-align: center;
+    border: 1px solid #4a7a8f;
+    vertical-align: middle;
+    line-height: 1.3;
+  }
+  .herd-table thead th.row-hd {
+    text-align: left;
+    padding-left: 14px;
+    background: #4a7a8f;
+    min-width: 250px;
+  }
+  .herd-table thead th.grp-breeding { background: #5a8fa8; }
+  .herd-table thead th.grp-nursery  { background: #6fa3bd; border-color: #5b8fa5; }
+  .herd-table tbody td {
+    border: 1px solid #e5e7eb;
+    padding: 12px 8px;
+    text-align: center;
+    vertical-align: middle;
+    background: #f9fafb;
+  }
+  .herd-table tbody tr:nth-child(even) td { background: #f0f4f8; }
+  .herd-table tbody td.herd-name {
+    text-align: left;
+    padding: 12px 14px;
+    color: #1f2937;
+    font-weight: 500;
+    line-height: 1.45;
+    background: #ffffff;
+  }
+  .herd-table tbody tr:nth-child(even) td.herd-name { background: #f7fafc; }
+  .herd-num {
+    font-weight: 700;
+    color: #1e3a8a;
+    margin-right: 4px;
+  }
+  .herd-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    color: white;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+  .sym {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .sym.pos { color: #16a34a; }
+  .sym.neg { color: #6b7280; }
+  .sym.amb { color: #d97706; }
+  .sym.yes { color: #16a34a; font-size: 20px; }
+  .sym.no  { color: #dc2626; font-size: 20px; }
+  .sym.inline {
+    display: inline-block;
+    min-width: 16px;
+    text-align: center;
+    margin: 0 2px;
+  }
+  .herd-note {
+    font-size: 12.5px;
+    color: #6b7280;
+    margin-top: 12px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>CPF Sow Farm — PRRS Status Analysis</h1>
+    <p>Source: SKA Market (CPF SOW FARM) &middot; 90 farms across 6 SVS regions &middot; Generated Apr 21, 2026</p>
+  </header>
+
+  <!-- Navigation to CPF Production System details page -->
+  <div class="nav-row">
+    <a class="nav-btn" href="CPF_Production_System.html">
+      <span class="nav-icon">🏭</span>
+      <span class="nav-text">
+        <span class="nav-title">CPF production system</span>
+        <span class="nav-sub">Two-Site (Multi-loci) farm concept &amp; problem context →</span>
+      </span>
+    </a>
+  </div>
+
+  <!-- PRRS Herd Classification Reference -->
+  <div class="card">
+    <h2>PRRS Herd Classification Reference</h2>
+    <p class="subtitle">
+      Table 1 — PRRS status of herds, classified by problems and ELISA &amp; RT-PCR laboratory test results.
+      This is the definition framework used to assign each CPF sow farm to one of the four status categories shown below.
+    </p>
+
+    <div style="overflow-x:auto;">
+      <table class="herd-table">
+        <thead>
+          <tr>
+            <th rowspan="2" class="row-hd">Herd type</th>
+            <th colspan="3" class="grp-breeding">Breeding herd</th>
+            <th colspan="3" class="grp-nursery">Nursery-fattening herd</th>
+          </tr>
+          <tr>
+            <th class="grp-breeding">Blood test<br>(ELISA)</th>
+            <th class="grp-breeding">Blood test<br>(RT-PCR)</th>
+            <th class="grp-breeding">Problems</th>
+            <th class="grp-nursery">Blood test<br>(ELISA)</th>
+            <th class="grp-nursery">Blood test<br>(RT-PCR)</th>
+            <th class="grp-nursery">Problems</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="herd-name">
+              <span class="herd-num">1.</span>
+              Uninfected breeding and nursery-fattening herds
+              <span class="herd-badge" style="background:#808B96;">Free PRRS / Negative Herd</span>
+            </td>
+            <td class="sym neg">−</td>
+            <td class="sym neg">−</td>
+            <td class="sym no">✗</td>
+            <td class="sym neg">−</td>
+            <td class="sym neg">−</td>
+            <td class="sym no">✗</td>
+          </tr>
+          <tr>
+            <td class="herd-name">
+              <span class="herd-num">2.</span>
+              Infected breeding and nursery-fattening herds with no problems
+              <span class="herd-badge" style="background:#6BBF7B;">Stable / Inactive Herd</span>
+            </td>
+            <td class="sym pos">+</td>
+            <td class="sym neg">−</td>
+            <td class="sym no">✗</td>
+            <td class="sym amb">±</td>
+            <td class="sym amb">±</td>
+            <td class="sym no">✗</td>
+          </tr>
+          <tr>
+            <td class="herd-name">
+              <span class="herd-num">3.</span>
+              Infected breeding and nursery-fattening herds with problems confined to nursery-fattening herds only
+              <span class="herd-badge" style="background:#FACC15; color:#1f2937;">Stable / Active Herd</span>
+            </td>
+            <td class="sym pos">+</td>
+            <td class="sym neg">−</td>
+            <td class="sym no">✗</td>
+            <td class="sym pos">+</td>
+            <td class="sym pos">+</td>
+            <td class="sym yes">✓</td>
+          </tr>
+          <tr>
+            <td class="herd-name">
+              <span class="herd-num">4.</span>
+              Infected breeding and nursery-fattening herds with problems
+              <span class="herd-badge" style="background:#DC2626;">Unstable Herd</span>
+            </td>
+            <td class="sym pos">+</td>
+            <td class="sym pos">+</td>
+            <td class="sym yes">✓</td>
+            <td class="sym pos">+</td>
+            <td class="sym pos">+</td>
+            <td class="sym yes">✓</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="herd-note">
+      <strong>Note:</strong> additional RT-PCR test may be conducted to confirm ELISA blood test results.
+      <strong>Legend:</strong> <span class="sym pos inline">+</span> positive · <span class="sym neg inline">−</span> negative ·
+      <span class="sym amb inline">±</span> mixed · <span class="sym yes inline">✓</span> problems observed ·
+      <span class="sym no inline">✗</span> no problems.
+    </p>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="kpis">
+    <div class="kpi total">
+      <div class="label">Total Farms</div>
+      <div class="value">90</div>
+      <div class="pct">100%</div>
+    </div>
+    <div class="kpi unstable">
+      <div class="label"><span class="legend-swatch" style="background:#DC2626"></span>Unstable</div>
+      <div class="value">1</div>
+      <div class="pct">1.1%</div>
+    </div>
+    <div class="kpi active">
+      <div class="label"><span class="legend-swatch" style="background:#FACC15"></span>Active</div>
+      <div class="value">13</div>
+      <div class="pct">14.4%</div>
+    </div>
+    <div class="kpi inactive">
+      <div class="label"><span class="legend-swatch" style="background:#A7E5B8"></span>Inactive</div>
+      <div class="value">54</div>
+      <div class="pct">60.0%</div>
+    </div>
+    <div class="kpi free">
+      <div class="label"><span class="legend-swatch" style="background:#808B96"></span>Free PRRS</div>
+      <div class="value">22</div>
+      <div class="pct">24.4%</div>
+    </div>
+  </div>
+
+  <!-- Main bar chart -->
+  <div class="card">
+    <h2>PRRS Status Distribution</h2>
+    <p class="subtitle">Number of CPF sow farms in each PRRS status category</p>
+    <div class="chart-wrap">
+      <canvas id="mainChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Stacked bar by region -->
+  <div class="card">
+    <h2>PRRS Status by SVS Region</h2>
+    <p class="subtitle">Stacked bar showing each region's PRRS status composition</p>
+    <div class="chart-wrap" style="height:460px;">
+      <canvas id="regionChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Farm location map -->
+  <div class="card">
+    <h2>Farm Location Map — PRRS Status by Geography</h2>
+    <p class="subtitle">
+      Circles = <b>Sow</b> farms (size ∝ head count) · Squares = <b>Fat</b> farms (size ∝ fat-pig population).
+      Click a marker for farm details.
+    </p>
+    <div style="font-size:13px; font-weight:700; color:#374151; margin:6px 0 4px;">Sow farms (circles)</div>
+    <div class="map-controls" id="mapControls">
+      <button class="filter-btn active all" data-filter="all">Show All Sow (90)</button>
+      <button class="filter-btn" data-filter="Unstable"><span class="dot" style="background:#DC2626"></span>Unstable (1)</button>
+      <button class="filter-btn" data-filter="Stable-Active"><span class="dot" style="background:#FACC15"></span>Active (13)</button>
+      <button class="filter-btn" data-filter="Stable-Inactive"><span class="dot" style="background:#6BBF7B"></span>Inactive (54)</button>
+      <button class="filter-btn" data-filter="Free PRRS"><span class="dot" style="background:#808B96"></span>Free PRRS (22)</button>
+    </div>
+    <div style="font-size:13px; font-weight:700; color:#374151; margin:10px 0 4px;">Fat farms (squares)</div>
+    <div class="map-controls" id="fatControls">
+      <button class="filter-btn active all" data-filter="all">Show All Fat (107)</button>
+      <button class="filter-btn" data-filter="Free PRRS"><span class="dot" style="background:#808B96;border-radius:2px"></span>Free PRRS (18)</button>
+      <button class="filter-btn" data-filter="Non-Free PRRS"><span class="dot" style="background:#FACC15;border-radius:2px"></span>Non-Free PRRS (89)</button>
+      <button class="filter-btn" data-filter="none">Hide Fat</button>
+    </div>
+    <div id="mapWrap"><div id="farmMap"></div></div>
+    <p class="subtitle" style="margin-top:12px; font-size:12px;">
+      Farm coordinates are approximated at the province centroid with small offsets so nearby farms don't overlap &mdash; use for regional pattern recognition, not for precise site navigation.
+      Fat-farm tercile size bands: small &lt; 20,000 · medium 20,000–37,999 · large ≥ 38,000 head.
+    </p>
+  </div>
+
+  <!-- Analysis -->
+  <div class="card analysis">
+    <h2>Analysis &amp; Key Insights</h2>
+
+    <h3>Overall PRRS Status Profile</h3>
+    <p>
+      Out of <strong>90 CPF sow farms</strong>, the PRRS status landscape is dominated by
+      <span class="tag green">Stable-Inactive (60.0%)</span>, followed by
+      <span class="tag grey">Free PRRS (24.4%)</span>,
+      <span class="tag yellow">Stable-Active (14.4%)</span> and only
+      <span class="tag red">Unstable (1.1%)</span>. This means roughly
+      <strong>84.4% of farms are in a controlled or disease-free state</strong>
+      (Inactive + Free), which indicates a strong biosecurity posture across the network.
+    </p>
+
+    <h3>Red-flag farms (Unstable)</h3>
+    <ul>
+      <li>Only <strong>1 farm is Unstable</strong>: <em>Khok Pi Khong (โคกปี่ฆ้อง)</em> in Sa Kaeo province, Eastern region (SK2), using BI vaccination and ID_Hippra PCVMH. Population: 6,000.</li>
+      <li>This single outlier should be prioritized for immediate PRRS intervention, diagnostics and buffer-zone monitoring as it borders several Stable-Active farms in the East.</li>
+    </ul>
+
+    <h3>Active virus circulation (Stable-Active)</h3>
+    <ul>
+      <li><strong>13 farms (14.4%)</strong> are Stable-Active, mostly concentrated in the West-South (5) and Eastern (4) regions.</li>
+      <li>Kanchanaburi and Suphan Buri clusters in West-South show multiple Active farms, suggesting a regional transmission pattern worth investigating.</li>
+    </ul>
+
+    <h3>Clean status (Free PRRS)</h3>
+    <ul>
+      <li>The <strong>North (7), Central (6) and East (5)</strong> regions contribute most of the 22 Free-PRRS farms.</li>
+      <li>All Free-PRRS farms use <em>"No vaccination"</em>, consistent with a Free-status protocol — these need strict ongoing surveillance to prevent status loss.</li>
+    </ul>
+
+    <h3>Regional Summary</h3>
+    <ul>
+      <li><strong>East (ภาคตะวันออก):</strong> most diverse — 11 Inactive, 5 Free, 4 Active, 1 Unstable (the only Unstable farm).</li>
+      <li><strong>North (ภาคเหนือ):</strong> balanced 7 Inactive and 7 Free, zero Active.</li>
+      <li><strong>Central (ภาคกลาง):</strong> leans clean — 6 Free, 5 Inactive.</li>
+      <li><strong>West-South (ตะวันตก-ใต้):</strong> 12 Inactive, 5 Active, 1 Free — the highest Active count.</li>
+      <li><strong>Upper Northeast (ภาคอีสานตอนบน):</strong> 9 Inactive, 3 Free, 1 Active.</li>
+      <li><strong>Lower Northeast (ภาคอีสานตอนล่าง):</strong> 10 Inactive, 3 Active, 0 Free.</li>
+    </ul>
+
+    <h3>Recommended Actions</h3>
+    <ul>
+      <li><strong>Containment:</strong> Focus urgent action on the single Unstable farm in Sa Kaeo (East).</li>
+      <li><strong>Elimination push:</strong> Accelerate the Stable-Active → Inactive transition in West-South (5 Active farms) through vaccination + biosecurity audit.</li>
+      <li><strong>Status protection:</strong> Maintain surveillance on 22 Free-PRRS farms (especially in the North, which has no Active cases to shield against).</li>
+      <li><strong>Benchmark:</strong> Use Northern region as a model for clean-status expansion into neighboring regions.</li>
+    </ul>
+  </div>
+
+  <footer>
+    Data source: <em>SKA Market – CPF SOW FARM</em>. Chart colors follow user specification:
+    <span class="legend-swatch" style="background:#DC2626"></span>Unstable (red) &middot;
+    <span class="legend-swatch" style="background:#FACC15"></span>Active (yellow) &middot;
+    <span class="legend-swatch" style="background:#A7E5B8"></span>Inactive (pale green) &middot;
+    <span class="legend-swatch" style="background:#808B96"></span>Free PRRS (pale dark grey).
+  </footer>
+</div>
+
+<script>
+  // ---- Color scheme (per user spec) ----
+  const COLORS = {
+    unstable: '#DC2626',   // red
+    active:   '#FACC15',   // yellow
+    inactive: '#A7E5B8',   // pale green
+    free:     '#808B96'    // pale dark grey
+  };
+  const BORDERS = {
+    unstable: '#991B1B',
+    active:   '#CA8A04',
+    inactive: '#6FCF97',
+    free:     '#5D6D7E'
+  };
+
+  // ---- Data ----
+  const statusLabels = ['Unstable', 'Active (Stable-Active)', 'Inactive (Stable-Inactive)', 'Free PRRS'];
+  const statusCounts = [1, 13, 54, 22];
+  const statusColors = [COLORS.unstable, COLORS.active, COLORS.inactive, COLORS.free];
+  const statusBorders = [BORDERS.unstable, BORDERS.active, BORDERS.inactive, BORDERS.free];
+  const total = statusCounts.reduce((a,b)=>a+b,0);
+
+  // ---- Main bar chart ----
+  new Chart(document.getElementById('mainChart'), {
+    type: 'bar',
+    data: {
+      labels: statusLabels,
+      datasets: [{
+        label: 'Number of Farms',
+        data: statusCounts,
+        backgroundColor: statusColors,
+        borderColor: statusBorders,
+        borderWidth: 1.5,
+        borderRadius: 8,
+        maxBarThickness: 110
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#111827',
+          padding: 12,
+          titleFont: { size: 14, weight: 'bold' },
+          bodyFont: { size: 13 },
+          callbacks: {
+            label: (ctx) => {
+              const v = ctx.parsed.y;
+              const pct = (v*100/total).toFixed(1);
+              return `${v} farms  (${pct}% of total)`;
+            }
+          }
+        },
+        title: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { stepSize: 10, color: '#374151' },
+          grid: { color: '#e5e7eb' },
+          title: { display: true, text: 'Number of Farms', color: '#374151', font: { size: 13, weight: 'bold' } }
+        },
+        x: {
+          ticks: { color: '#1f2937', font: { size: 13, weight: 'bold' } },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+
+  // ---- Stacked bar by region ----
+  const regions = ['East', 'North', 'Central', 'West-South', 'Upper Northeast', 'Lower Northeast'];
+  // Order of datasets: Unstable, Active, Inactive, Free
+  const datasets = [
+    {
+      label: 'Unstable',
+      data: [1, 0, 0, 0, 0, 0],
+      backgroundColor: COLORS.unstable,
+      borderColor: BORDERS.unstable,
+      borderWidth: 1
+    },
+    {
+      label: 'Active',
+      data: [4, 0, 0, 5, 1, 3],
+      backgroundColor: COLORS.active,
+      borderColor: BORDERS.active,
+      borderWidth: 1
+    },
+    {
+      label: 'Inactive',
+      data: [11, 7, 5, 12, 9, 10],
+      backgroundColor: COLORS.inactive,
+      borderColor: BORDERS.inactive,
+      borderWidth: 1
+    },
+    {
+      label: 'Free PRRS',
+      data: [5, 7, 6, 1, 3, 0],
+      backgroundColor: COLORS.free,
+      borderColor: BORDERS.free,
+      borderWidth: 1
+    }
+  ];
+
+  new Chart(document.getElementById('regionChart'), {
+    type: 'bar',
+    data: { labels: regions, datasets: datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { padding: 14, font: { size: 13 } } },
+        tooltip: {
+          backgroundColor: '#111827',
+          padding: 12,
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y} farms`
+          }
+        }
+      },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { color: '#1f2937', font: { size: 12, weight: 'bold' } },
+          grid: { display: false }
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          title: { display: true, text: 'Number of Farms', color: '#374151', font: { size: 13, weight: 'bold' } },
+          grid: { color: '#e5e7eb' }
+        }
+      }
+    }
+  });
+
+
+  // ---- Leaflet map of farms by PRRS status ----
+  const FARMS = [{"farm_name": "จันทบุรี 1", "status": "Free PRRS", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "จันทบุรี", "province_en": "Chanthaburi", "farm_type": "ฟาร์มบริษัท", "population": "3,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 12.68, "lng": 102.134}, {"farm_name": "ขลุง", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "จันทบุรี", "province_en": "Chanthaburi", "farm_type": "ฟาร์มบริษัท", "population": "700", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK2", "lat": 12.70598, "lng": 102.089}, {"farm_name": "สส.พันธุ์ จันทบุรี", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "จันทบุรี", "province_en": "Chanthaburi", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK2", "lat": 12.65402, "lng": 102.089}, {"farm_name": "พนมสารคาม", "status": "Stable-Active", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ฉะเชิงเทรา", "province_en": "Chachoengsao", "farm_type": "ฟาร์มบริษัท", "population": "3,500", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 13.6904, "lng": 101.1077}, {"farm_name": "เขาหินซ้อน", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ฉะเชิงเทรา", "province_en": "Chachoengsao", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK2", "lat": 13.71638, "lng": 101.0627}, {"farm_name": "หนองหว้า 1", "status": "Stable-Active", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ฉะเชิงเทรา", "province_en": "Chachoengsao", "farm_type": "ฟาร์มบริษัท", "population": "900", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 13.66442, "lng": 101.0627}, {"farm_name": "โครงการส่งเสริมสุกรพันธุ์พนัสนิคม", "status": "Free PRRS", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "ฟาร์มบริษัท", "population": "0", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK2", "lat": 13.3611, "lng": 101.17}, {"farm_name": "พนัสนิคม", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "ฟาร์มบริษัท", "population": "0", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "", "cpf_zone": "SK2", "lat": 13.3911, "lng": 101.14}, {"farm_name": "ชลบุรี", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "ฟาร์มบริษัท", "population": "750", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK2", "lat": 13.3611, "lng": 101.11}, {"farm_name": "ท่าจาม", "status": "Free PRRS", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "ฟาร์มบริษัท", "population": "1,200", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 13.3311, "lng": 101.14}, {"farm_name": "ปราจีนบุรี1", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ส่งเสริม", "population": "4,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 14.0509, "lng": 101.396}, {"farm_name": "นนทรี", "status": "Free PRRS", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 14.07435, "lng": 101.3847}, {"farm_name": "โคกอุดม", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 14.08015, "lng": 101.35932}, {"farm_name": "คลองอุดม", "status": "Free PRRS", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 14.06392, "lng": 101.33897}, {"farm_name": "สระบัว", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ฟาร์มบริษัท", "population": "1,200", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK2", "lat": 14.03788, "lng": 101.33897}, {"farm_name": "ลาดตะเคียน", "status": "Stable-Active", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 14.02165, "lng": 101.35932}, {"farm_name": "สส.พันธุ์-ขุน ปราจีนบุรี", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "ส่งเสริม", "population": "500", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK2", "lat": 14.02745, "lng": 101.3847}, {"farm_name": "สส.พันธุ์ ระยอง", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ระยอง", "province_en": "Rayong", "farm_type": "ส่งเสริม", "population": "1,200", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK2", "lat": 12.87, "lng": 101.267}, {"farm_name": "ระยอง 1", "status": "Stable-Inactive", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "ระยอง", "province_en": "Rayong", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 12.87, "lng": 101.207}, {"farm_name": "สระแก้ว", "status": "Stable-Active", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK2", "lat": 13.8246, "lng": 102.0945}, {"farm_name": "โคกปี่ฆ้อง", "status": "Unstable", "region_th": "ภาคตะวันออก", "region_en": "East", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK2", "lat": 13.8246, "lng": 102.0345}, {"farm_name": "สส.พันธุ์ กำแพงเพชร", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "กำแพงเพชร", "province_en": "Kamphaeng Phet", "farm_type": "ส่งเสริม", "population": "4,200", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK3", "lat": 16.4828, "lng": 99.5526}, {"farm_name": "กำแพงเพชร1", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "กำแพงเพชร", "province_en": "Kamphaeng Phet", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 16.4828, "lng": 99.4926}, {"farm_name": "พะเยา", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "พะเยา", "province_en": "Phayao", "farm_type": "ฟาร์มบริษัท", "population": "3,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK3", "lat": 19.1664, "lng": 99.902}, {"farm_name": "พิษณุโลก1", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "ฟาร์มบริษัท", "population": "4,200", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK3", "lat": 16.8211, "lng": 100.2959}, {"farm_name": "วัดโบสถ์", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "ฟาร์มบริษัท", "population": "2,200", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_Ceva", "cpf_zone": "SK3", "lat": 16.8211, "lng": 100.2359}, {"farm_name": "สส.พันธุ์ ลำปาง", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "ลำปาง", "province_en": "Lampang", "farm_type": "ฟาร์มบริษัท", "population": "5,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK3", "lat": 18.2888, "lng": 99.491}, {"farm_name": "สุโขทัย", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "สุโขทัย", "province_en": "Sukhothai", "farm_type": "ฟาร์มบริษัท", "population": "1,200", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK3", "lat": 17.0068, "lng": 99.8265}, {"farm_name": "อุตรดิตถ์", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "อุตรดิตถ์", "province_en": "Uttaradit", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 17.62, "lng": 100.0993}, {"farm_name": "สส.พันธุ์ เชียงราย", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เชียงราย", "province_en": "Chiang Rai", "farm_type": "ส่งเสริม", "population": "2,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 19.9105, "lng": 99.8406}, {"farm_name": "จอมทอง", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "ฟาร์มบริษัท", "population": "5,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 18.7883, "lng": 99.0153}, {"farm_name": "สส.พันธุ์ เชียงใหม่", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "ส่งเสริม", "population": "800", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 18.81428, "lng": 98.9703}, {"farm_name": "สส.พันธุ์ ฝาง", "status": "Stable-Inactive", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK3", "lat": 18.76232, "lng": 98.9703}, {"farm_name": "วังชมภู", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "ฟาร์มบริษัท", "population": "1,200", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK3", "lat": 16.4189, "lng": 101.1892}, {"farm_name": "ศรีเทพ", "status": "Stable-Inactive", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK3", "lat": 16.4489, "lng": 101.1592}, {"farm_name": "วิเชียรบุรี", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "IM_MSD", "cpf_zone": "SK3", "lat": 16.4189, "lng": 101.1292}, {"farm_name": "เพชรบูรณ์", "status": "Free PRRS", "region_th": "ภาคเหนือ", "region_en": "North", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "MSD", "pcvmh_vaccine": "IM_Ceva", "cpf_zone": "SK3", "lat": 16.3889, "lng": 101.1592}, {"farm_name": "ฟ.พระแก้ว", "status": "Stable-Inactive", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "นครนายก", "province_en": "Nakhon Nayok", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK4", "lat": 14.2069, "lng": 101.213}, {"farm_name": "ฟ.บ่อทอง", "status": "Stable-Inactive", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "MSD", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK4", "lat": 14.7995, "lng": 100.6834}, {"farm_name": "ฟ.บ้านหมี่", "status": "Stable-Inactive", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "MSD", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.82803, "lng": 100.66267}, {"farm_name": "ฟ.ลพบุรี", "status": "Stable-Inactive", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.81713, "lng": 100.62913}, {"farm_name": "ฟ.ศิลาทิพย์", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.78187, "lng": 100.62913}, {"farm_name": "ฟาร์มเขาสมโภชน์", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.77097, "lng": 100.66267}, {"farm_name": "ฟ.คำพราน1", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "สระบุรี", "province_en": "Saraburi", "farm_type": "ฟาร์มบริษัท", "population": "3,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.5289, "lng": 100.9401}, {"farm_name": "ฟ.พระพุทธบาท", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "สระบุรี", "province_en": "Saraburi", "farm_type": "ฟาร์มบริษัท", "population": "3,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.55488, "lng": 100.8951}, {"farm_name": "ฟ.แสลงพัน", "status": "Free PRRS", "region_th": "ภาคกลาง", "region_en": "Central", "province_th": "สระบุรี", "province_en": "Saraburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK4", "lat": 14.50292, "lng": 100.8951}, {"farm_name": "ฟ.กาญจนบุรี", "status": "Stable-Active", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 14.0228, "lng": 99.5628}, {"farm_name": "ฟ.บ่อพลอย", "status": "Stable-Active", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 14.04878, "lng": 99.5178}, {"farm_name": "ฟาร์มอุดมสุข", "status": "Stable-Active", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 13.99682, "lng": 99.5178}, {"farm_name": "สส.พันธุ์ นครศรีธรรมราช", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "นครศรีธรรมราช", "province_en": "Nakhon Si Thammarat", "farm_type": "ส่งเสริม", "population": "1,200", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 8.43, "lng": 99.87}, {"farm_name": "ฟ.ปราณบุรี1", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "ประจวบคีรีขันธ์", "province_en": "Prachuap Khiri Khan", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 11.81, "lng": 99.55}, {"farm_name": "ฟ.พังงา", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "พังงา", "province_en": "Phang Nga", "farm_type": "ฟาร์มบริษัท", "population": "900", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK5", "lat": 8.451, "lng": 98.58}, {"farm_name": "ฟ.ป่าบอน1", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "พัทลุง", "province_en": "Phatthalung", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK5", "lat": 7.617, "lng": 99.99}, {"farm_name": "ฟ.ระนอง", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "ระนอง", "province_en": "Ranong", "farm_type": "ฟาร์มบริษัท", "population": "900", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 9.9529, "lng": 98.65}, {"farm_name": "ฟ.ราชบุรี", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "ราชบุรี", "province_en": "Ratchaburi", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "Zoetis", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 13.5282, "lng": 99.8134}, {"farm_name": "สส.พันธุ์ หาดใหญ่", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สงขลา", "province_en": "Songkhla", "farm_type": "ส่งเสริม", "population": "2,500", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK5", "lat": 7.0086, "lng": 100.4847}, {"farm_name": "รัตภูมิ 1", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สงขลา", "province_en": "Songkhla", "farm_type": "ฟาร์มบริษัท", "population": "2,500", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK5", "lat": 7.03458, "lng": 100.4397}, {"farm_name": "รัตภูมิ 2", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สงขลา", "province_en": "Songkhla", "farm_type": "ฟาร์มบริษัท", "population": "2,500", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK5", "lat": 6.98262, "lng": 100.4397}, {"farm_name": "ฟ.อู่ทอง", "status": "Stable-Active", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 14.4745, "lng": 100.1477}, {"farm_name": "ฟาร์มสุพรรณบุรี", "status": "Stable-Active", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 14.50048, "lng": 100.1027}, {"farm_name": "สส.พันธุ์ สุพรรณบุรี", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 14.44852, "lng": 100.1027}, {"farm_name": "สส.พันธุ์ สุราษฎร์ธานี", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สุราษฎร์ธานี", "province_en": "Surat Thani", "farm_type": "ฟาร์มบริษัท", "population": "5,000", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 9.138, "lng": 99.22}, {"farm_name": "ฟ.สุราษฎร์-สฎ", "status": "Free PRRS", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "สุราษฎร์ธานี", "province_en": "Surat Thani", "farm_type": "ฟาร์มบริษัท", "population": "6,000", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 9.138, "lng": 99.16}, {"farm_name": "ปบ-สส.พันธุ์PS", "status": "Stable-Inactive", "region_th": "ตะวันตก-ใต้", "region_en": "West-South", "province_th": "เพชรบุรี", "province_en": "Phetchaburi", "farm_type": "ส่งเสริม", "population": "900", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK5", "lat": 13.111, "lng": 99.93}, {"farm_name": "ฟ.NE-ขก-สส.-สุกรพันธุ์", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ขอนแก่น", "province_en": "Khon Kaen", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 16.4322, "lng": 102.8536}, {"farm_name": "ฟ.ขอนแก่น", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ขอนแก่น", "province_en": "Khon Kaen", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 16.45818, "lng": 102.8086}, {"farm_name": "ฟ.พระยืน", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ขอนแก่น", "province_en": "Khon Kaen", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 16.40622, "lng": 102.8086}, {"farm_name": "ฟ.จัตุรัส", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.8068, "lng": 102.061}, {"farm_name": "ฟ.น้ำใส 2", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.83533, "lng": 102.04027}, {"farm_name": "ฟ.ชัยภูมิ-BOI", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK7", "lat": 15.82443, "lng": 102.00673}, {"farm_name": "ฟ.บ้านเขว้า", "status": "Free PRRS", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.78917, "lng": 102.00673}, {"farm_name": "ฟ.ภูแลนคา", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.77827, "lng": 102.04027}, {"farm_name": "ฟ.โชคชัย", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 14.9798, "lng": 102.1277}, {"farm_name": "ฟ.ชุมพวง", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.00578, "lng": 102.1127}, {"farm_name": "ฟ.นครราชสีมา", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.00578, "lng": 102.0827}, {"farm_name": "ฟ.สีคิ้ว", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 14.9798, "lng": 102.0677}, {"farm_name": "ฟ.NE-นม-สส.-สุกรพันธุ์", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK7", "lat": 14.95382, "lng": 102.0827}, {"farm_name": "ฟ.ท่าจะหลุง", "status": "Stable-Active", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK7", "lat": 14.95382, "lng": 102.1127}, {"farm_name": "ฟ.บุรีรัมย์", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "บุรีรัมย์", "province_en": "Buriram", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK7", "lat": 14.993, "lng": 103.1329}, {"farm_name": "ฟ.ช่อผกา", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "บุรีรัมย์", "province_en": "Buriram", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_MSD", "cpf_zone": "SK7", "lat": 14.993, "lng": 103.0729}, {"farm_name": "ฟ.ยโสธร", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "ยโสธร", "province_en": "Yasothon", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.7922, "lng": 104.1751}, {"farm_name": "ฟ.NE-ยส-สส.-สุกรพันธุ์", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "ยโสธร", "province_en": "Yasothon", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.7922, "lng": 104.1151}, {"farm_name": "ฟ.สกลนคร", "status": "Free PRRS", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "สกลนคร", "province_en": "Sakon Nakhon", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK7", "lat": 17.1545, "lng": 104.1348}, {"farm_name": "ฟ.สุรินทร์", "status": "Stable-Active", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "สุรินทร์", "province_en": "Surin", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "ID_Hippra", "cpf_zone": "SK7", "lat": 14.8824, "lng": 103.496}, {"farm_name": "นค-สส.-สุกรพันธุ์", "status": "Stable-Active", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "หนองคาย", "province_en": "Nong Khai", "farm_type": "ส่งเสริม", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 17.83, "lng": 102.7712}, {"farm_name": "ฟ.หนองคาย", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "หนองคาย", "province_en": "Nong Khai", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 17.83, "lng": 102.7112}, {"farm_name": "ฟ.อำนาจเจริญ", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "อำนาจเจริญ", "province_en": "Amnat Charoen", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.8656, "lng": 104.6097}, {"farm_name": "ฟ.อุดรธานี", "status": "Free PRRS", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "อุดรธานี", "province_en": "Udon Thani", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "No vaccination", "pcvmh_vaccine": "IM_Zoetis", "cpf_zone": "SK7", "lat": 17.3647, "lng": 102.8459}, {"farm_name": "ฟ.สุกร-ศรีมงคล", "status": "Stable-Inactive", "region_th": "ภาคอีสานตอนบน", "region_en": "Upper Northeast", "province_th": "อุดรธานี", "province_en": "Udon Thani", "farm_type": "ฟาร์มบริษัท", "population": "2,400", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 17.3647, "lng": 102.7859}, {"farm_name": "ฟ.อุบลราชธานี", "status": "Stable-Active", "region_th": "ภาคอีสานตอนล่าง", "region_en": "Lower Northeast", "province_th": "อุบลราชธานี", "province_en": "Ubon Ratchathani", "farm_type": "ฟาร์มบริษัท", "population": "4,800", "prrs_vaccine": "BI", "pcvmh_vaccine": "IM_BI", "cpf_zone": "SK7", "lat": 15.2286, "lng": 104.8564}];
+
+  // NOTE: on the map we use a slightly darker green for Inactive (for better contrast
+  // against OSM background). The KPI cards / bar-charts keep the original pale-green spec.
+  const statusColorMap = {
+    'Unstable':        { fill: '#DC2626', stroke: '#991B1B', cls: 'unstable' },
+    'Stable-Active':   { fill: '#FACC15', stroke: '#CA8A04', cls: 'active'   },
+    'Stable-Inactive': { fill: '#6BBF7B', stroke: '#3E8E5A', cls: 'inactive' },  // darker green
+    'Free PRRS':       { fill: '#808B96', stroke: '#5D6D7E', cls: 'free'     }
+  };
+
+  // Size sow-farm circles by population (small / medium / large)
+  function parsePop(p) {
+    if (!p) return 0;
+    const n = parseInt(String(p).replace(/,/g, '').trim(), 10);
+    return isNaN(n) ? 0 : n;
+  }
+  function sowRadius(pop, status) {
+    // Tiered sizing: small <1500, medium 1500-3499, large >=3500
+    let r;
+    if (pop >= 3500)      r = 11;   // large
+    else if (pop >= 1500) r = 8;    // medium
+    else                   r = 5;    // small (includes 0/unknown)
+    // Unstable slightly emphasised
+    if (status === 'Unstable') r += 2;
+    return r;
+  }
+
+  const statusDisplay = {
+    'Unstable': 'Unstable',
+    'Stable-Active': 'Active',
+    'Stable-Inactive': 'Inactive',
+    'Free PRRS': 'Free PRRS'
+  };
+
+  const map = L.map('farmMap', { scrollWheelZoom: true }).setView([14.5, 101.0], 6);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 18
+  }).addTo(map);
+
+  // Draw markers in order: Inactive (bottom), Free, Active, Unstable (top) so red stays on top
+  const drawOrder = ['Stable-Inactive', 'Free PRRS', 'Stable-Active', 'Unstable'];
+  const markersByStatus = { 'Unstable': [], 'Stable-Active': [], 'Stable-Inactive': [], 'Free PRRS': [] };
+
+  drawOrder.forEach(status => {
+    FARMS.filter(f => f.status === status).forEach(f => {
+      const c = statusColorMap[status];
+      const pop = parsePop(f.population);
+      const radius = sowRadius(pop, status);
+      const marker = L.circleMarker([f.lat, f.lng], {
+        radius: radius,
+        color: c.stroke,
+        weight: 1.5,
+        fillColor: c.fill,
+        fillOpacity: 0.85
+      });
+      const popup = `
+        <div>
+          <b>${f.farm_name}</b>
+          <span class="pill ${c.cls}">${statusDisplay[status]}</span><br>
+          <span style="color:#6b7280;font-size:12px;">CPF Zone ${f.cpf_zone} · ${f.region_en}</span><br>
+          <b>Province:</b> ${f.province_en} (${f.province_th})<br>
+          <b>Type:</b> ${f.farm_type}<br>
+          <b>Population:</b> ${f.population || 'n/a'}<br>
+          <b>PRRS vaccine:</b> ${f.prrs_vaccine || 'n/a'}<br>
+          <b>PCVMH vaccine:</b> ${f.pcvmh_vaccine || 'n/a'}
+        </div>`;
+      marker.bindPopup(popup);
+      marker.addTo(map);
+      markersByStatus[status].push(marker);
+    });
+  });
+
+  // Legend control
+  const legend = L.control({ position: 'bottomright' });
+  legend.onAdd = function() {
+    const div = L.DomUtil.create('div', 'map-legend');
+    div.innerHTML = `
+      <div style="font-weight:700; margin-bottom:6px;">Sow farms — PRRS Status</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#DC2626;border:1px solid #991B1B;"></span> Unstable</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#FACC15;border:1px solid #CA8A04;"></span> Active</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#6BBF7B;border:1px solid #3E8E5A;"></span> Inactive</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#808B96;border:1px solid #5D6D7E;"></span> Free PRRS</div>
+      <div style="font-weight:700; margin-top:8px; margin-bottom:4px; border-top:1px solid #e5e7eb; padding-top:6px;">Circle size (population)</div>
+      <div class="row"><span style="width:22px;height:22px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Large (≥ 3,500 head)</div>
+      <div class="row"><span style="width:16px;height:16px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Medium (1,500 – 3,499)</div>
+      <div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Small (&lt; 1,500)</div>
+    `;
+    return div;
+  };
+  legend.addTo(map);
+
+  // Filter buttons
+  document.querySelectorAll('#mapControls .filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#mapControls .filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const cls = { 'Unstable':'unstable','Stable-Active':'active','Stable-Inactive':'inactive','Free PRRS':'free','all':'all' }[btn.dataset.filter];
+      btn.classList.add(cls);
+      const filter = btn.dataset.filter;
+      Object.keys(markersByStatus).forEach(status => {
+        markersByStatus[status].forEach(m => {
+          if (filter === 'all' || status === filter) {
+            if (!map.hasLayer(m)) m.addTo(map);
+          } else {
+            if (map.hasLayer(m)) map.removeLayer(m);
+          }
+        });
+      });
+    });
+  });
+
+
+
+  // ---- Fat (grow-finish) farms as SQUARES ----
+  const FAT_FARMS = [{"farm_name": "ซับใหญ่", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "17000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.ซับใหญ่", "lat": 13.8246, "lng": 102.0945}, {"farm_name": "สส.ขุน บ่อทอง", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "ฟ.สุกร-EA-FAT-สส-บ่อทอง", "lat": 13.3611, "lng": 101.17}, {"farm_name": "สส.ขุน วัฒนานคร", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "35000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "ฟ.สุกร-EA-FAT-สส-วัฒนานคร", "lat": 13.85058, "lng": 102.0795}, {"farm_name": "สส.ขุน สระแก้ว", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "35000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.EA-สก-สส.ขุน", "lat": 13.85058, "lng": 102.0495}, {"farm_name": "สส.ขุน ระยอง", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ระยอง", "province_en": "Rayong", "farm_type": "Fat", "population": "26000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CP Integrated (Rayong)", "lat": 12.87, "lng": 101.267}, {"farm_name": "สส.ขุน จันทบุรี", "status": "Non-Free PRRS", "region": "East 2", "province_th": "จันทบุรี", "province_en": "Chanthaburi", "farm_type": "Fat", "population": "38000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.EA-จบ-สส.ขุน สาขาที่ 00318", "lat": 12.68, "lng": 102.104}, {"farm_name": "สส.ขุน ตราด", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ตราด", "province_en": "Trat", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.EA-ดร-สส.ขุน", "lat": 12.2627, "lng": 102.507}, {"farm_name": "นาดี", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTH-นาดี-ผลิต", "lat": 14.0509, "lng": 101.396}, {"farm_name": "หมอนนาง", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTH-ฟ.หมอนนาง-BOI", "lat": 13.38963, "lng": 101.14927}, {"farm_name": "ระยอง 2", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ระยอง", "province_en": "Rayong", "farm_type": "Fat", "population": "14000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTH ฟ.ระยอง 2 BOI", "lat": 12.89598, "lng": 101.222}, {"farm_name": "ไร่สาม", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "Fat", "population": "7000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTH-ฟ.ไร่สามBOI", "lat": 13.37873, "lng": 101.11573}, {"farm_name": "สส.ขุน กบินทร์บุรี", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTHโครงการส่งเสริมกบินทร์บุรี", "lat": 14.07688, "lng": 101.381}, {"farm_name": "สส.ขุน กบินทร์บุรี", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "23000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTHโครงการส่งเสริมกบินทร์บุรี", "lat": 14.07688, "lng": 101.351}, {"farm_name": "สส.ขุน พนมสารคาม", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ฉะเชิงเทรา", "province_en": "Chachoengsao", "farm_type": "Fat", "population": "50000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH สส.พนมสารคาม", "lat": 13.6904, "lng": 101.1077}, {"farm_name": "กบินทร์บุรี", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "13000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) CPFTH-กบินทร์บุรี", "lat": 14.0509, "lng": 101.336}, {"farm_name": "สส.ขุน วังน้ำเย็น", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "27000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH สส.วังน้ำเย็น", "lat": 13.8246, "lng": 102.0345}, {"farm_name": "เกษตรสันติราษฎร์", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.เกษตรสันติราษฎร์ - BOI", "lat": 13.34347, "lng": 101.11573}, {"farm_name": "สส.ขุน แกลง", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ระยอง", "province_en": "Rayong", "farm_type": "Fat", "population": "28000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH สส.วังจันทร์-แกลง", "lat": 12.84402, "lng": 101.222}, {"farm_name": "ปราจีนบุรี 2-3", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) ฟ.ปราจีนบุรี2-3", "lat": 14.02492, "lng": 101.351}, {"farm_name": "หนองว้า 2", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ฉะเชิงเทรา", "province_en": "Chachoengsao", "farm_type": "Fat", "population": "16000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "บมจ.ซีพีเอฟ (ประเทศไทย) หนองว้า2", "lat": 13.6904, "lng": 101.0477}, {"farm_name": "สส.ขุน ชลบุรี", "status": "Non-Free PRRS", "region": "East 2", "province_th": "ชลบุรี", "province_en": "Chonburi", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH สส.ชลบุรี", "lat": 13.33257, "lng": 101.14927}, {"farm_name": "โคกมะตูม", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "CPFTH ฟ.โคกมะตูม", "lat": 13.79862, "lng": 102.0495}, {"farm_name": "ปราจีนบุรี 2-2", "status": "Non-Free PRRS", "region": "East 1", "province_th": "ปราจีนบุรี", "province_en": "Prachinburi", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "Plant : 6212 BA : 2207 CPFTH ฟ.ปราจีนบุรี 2-2-BOI", "lat": 14.02492, "lng": 101.381}, {"farm_name": "ปราจีนบุรี 2-1", "status": "Non-Free PRRS", "region": "East 1", "province_th": "สระแก้ว", "province_en": "Sa Kaeo", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK2", "ship_to_name": "ฟ.ปราจีนบุรี 2-1-BOI", "lat": 13.79862, "lng": 102.0795}, {"farm_name": "สส.ขุน เชียงใหม่", "status": "Non-Free PRRS", "region": "UN1", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-ชม-สส.ขุน2S", "lat": 18.7883, "lng": 99.0153}, {"farm_name": "สส.ขุน เถิน", "status": "Non-Free PRRS", "region": "UN3", "province_th": "ลำปาง", "province_en": "Lampang", "farm_type": "Fat", "population": "23000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.ลำปาง2", "lat": 18.2888, "lng": 99.521}, {"farm_name": "เขาไร่", "status": "Non-Free PRRS", "region": "LN1", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "Fat", "population": "0", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.เขาไร่", "lat": 16.8211, "lng": 100.2959}, {"farm_name": "พิษณุโลก2", "status": "Non-Free PRRS", "region": "LN1", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "Fat", "population": "15000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.พิษณุโลก2-BOI", "lat": 16.84963, "lng": 100.27517}, {"farm_name": "สส.ขุน ลำปาง", "status": "Non-Free PRRS", "region": "UN3", "province_th": "ลำปาง", "province_en": "Lampang", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-ลป-สส.ขุน2S", "lat": 18.2888, "lng": 99.461}, {"farm_name": "วังทอง", "status": "Non-Free PRRS", "region": "LN1", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "Fat", "population": "0", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.วังทอง", "lat": 16.83873, "lng": 100.24163}, {"farm_name": "สส.ขุน ฝาง", "status": "Non-Free PRRS", "region": "UN1", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-ฝง-สส.ขุน2S", "lat": 18.81428, "lng": 98.9703}, {"farm_name": "สส.รุ่นพันธุ์ พิษณุโลก", "status": "Free PRRS", "region": "LN2", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "Fat", "population": "23000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.พิษณุโลก", "lat": 16.80347, "lng": 100.24163}, {"farm_name": "สส.ขุน แพร่", "status": "Non-Free PRRS", "region": "UN2", "province_th": "แพร่", "province_en": "Phrae", "farm_type": "Fat", "population": "18000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-พร-สส.ขุน2S", "lat": 18.1445, "lng": 100.1405}, {"farm_name": "สส.ขุน ตาก", "status": "Non-Free PRRS", "region": "UN3", "province_th": "ตาก", "province_en": "Tak", "farm_type": "Fat", "population": "39000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.ตาก-แม่สอด", "lat": 16.884, "lng": 99.1558}, {"farm_name": "สส.ขุน นครสวรรค์", "status": "Non-Free PRRS", "region": "LN2", "province_th": "นครสวรรค์", "province_en": "Nakhon Sawan", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-นว-สส.ขุน2S", "lat": 15.6944, "lng": 100.1374}, {"farm_name": "สส.ขุน พิจิตร", "status": "Free PRRS", "region": "LN2", "province_th": "พิจิตร", "province_en": "Phichit", "farm_type": "Fat", "population": "26000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.พิจิตร-ตะพานหิน", "lat": 16.4429, "lng": 100.3487}, {"farm_name": "สส.ขุน แม่สอด", "status": "Non-Free PRRS", "region": "UN3", "province_th": "ตาก", "province_en": "Tak", "farm_type": "Fat", "population": "15000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-มส-สส.ขุน2S", "lat": 16.884, "lng": 99.0958}, {"farm_name": "สส.ขุน พะเยา", "status": "Non-Free PRRS", "region": "UN2", "province_th": "พะเยา", "province_en": "Phayao", "farm_type": "Fat", "population": "14000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-พย-สส.ขุน2S", "lat": 19.1664, "lng": 99.902}, {"farm_name": "สส.ขุน วิเชียรบุรี", "status": "Free PRRS", "region": "Central", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "Fat", "population": "24000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.วิเชียรบุรี", "lat": 16.4189, "lng": 101.1892}, {"farm_name": "สส.ขุน เพชรบูรณ์", "status": "Non-Free PRRS", "region": "Central", "province_th": "เพชรบูรณ์", "province_en": "Phetchabun", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-พช-สส.ขุน2S", "lat": 16.4189, "lng": 101.1292}, {"farm_name": "สส.ขุน เชียงราย", "status": "Non-Free PRRS", "region": "UN1", "province_th": "เชียงราย", "province_en": "Chiang Rai", "farm_type": "Fat", "population": "37000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH NO-ชร-สส.ขุน2S", "lat": 19.9105, "lng": 99.8406}, {"farm_name": "กำแพงเพชร2", "status": "Non-Free PRRS", "region": "LN3", "province_th": "กำแพงเพชร", "province_en": "Kamphaeng Phet", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.กำแพงเพชร2", "lat": 16.4828, "lng": 99.5526}, {"farm_name": "สส.ขุน น่าน", "status": "Non-Free PRRS", "region": "UN2", "province_th": "น่าน", "province_en": "Nan", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.FAT-น่าน", "lat": 18.7756, "lng": 100.773}, {"farm_name": "สส.ขุน กำแพงเพชร", "status": "Non-Free PRRS", "region": "LN3", "province_th": "กำแพงเพชร", "province_en": "Kamphaeng Phet", "farm_type": "Fat", "population": "34000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-กพ-สส.ขุน2S", "lat": 16.50878, "lng": 99.5076}, {"farm_name": "สส.ขุน อุตรดิตถ์", "status": "Non-Free PRRS", "region": "LN1", "province_th": "อุตรดิตถ์", "province_en": "Uttaradit", "farm_type": "Fat", "population": "17000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-อต-สส.ขุน2S", "lat": 17.62, "lng": 100.0993}, {"farm_name": "สส.ขุน พรานกระต่าย", "status": "Non-Free PRRS", "region": "LN3", "province_th": "กำแพงเพชร", "province_en": "Kamphaeng Phet", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.พรานกระต่าย", "lat": 16.45682, "lng": 99.5076}, {"farm_name": "สส.ขุน พิษณุโลก", "status": "Free PRRS", "region": "LN2", "province_th": "พิษณุโลก", "province_en": "Phitsanulok", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-พล-สส.ขุน2S", "lat": 16.79257, "lng": 100.27517}, {"farm_name": "สส. ขุน แม่อาย", "status": "Non-Free PRRS", "region": "UN1", "province_th": "เชียงใหม่", "province_en": "Chiang Mai", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH สส.แม่อาย", "lat": 18.76232, "lng": 98.9703}, {"farm_name": "สส.ขุน สุโขทัย", "status": "Free PRRS", "region": "LN2", "province_th": "สุโขทัย", "province_en": "Sukhothai", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK3", "ship_to_name": "CPFTH ฟ.NL-สท-สส.ขุน2S", "lat": 17.0068, "lng": 99.8265}, {"farm_name": "สส. ขุน อ่างทอง", "status": "Non-Free PRRS", "region": "Central", "province_th": "อ่างทอง", "province_en": "Ang Thong", "farm_type": "Fat", "population": "35000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "โครงการส่งเสริมอ่างทอง", "lat": 14.5897, "lng": 100.4544}, {"farm_name": "สส.นครนายก", "status": "Non-Free PRRS", "region": "Central", "province_th": "นครนายก", "province_en": "Nakhon Nayok", "farm_type": "Fat", "population": "16000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "CPFTH สส.นครนายก", "lat": 14.2069, "lng": 101.213}, {"farm_name": "สส.ขุน ลำนารายณ์", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "BI", "zone": "SK4", "ship_to_name": "CPFTH สส.โคกสำโรง-ลำนารายณ์", "lat": 14.7995, "lng": 100.6834}, {"farm_name": "สส.ขุน โคกตูม", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "81000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "CPFTH สส.FAT-โคกตูม", "lat": 14.82548, "lng": 100.6684}, {"farm_name": "สส. ขุน ชัยนาท", "status": "Non-Free PRRS", "region": "Central", "province_th": "ชัยนาท", "province_en": "Chainat", "farm_type": "Fat", "population": "52000", "prrs_vaccine": "BI", "zone": "SK4", "ship_to_name": "CPFTH สส.FAT-ชัยนาท 1", "lat": 15.18, "lng": 100.155}, {"farm_name": "สส. ขุน ลพบุรี", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "70000", "prrs_vaccine": "BI", "zone": "SK4", "ship_to_name": "CPFTH สส.ลพบุรี-สระบุรี", "lat": 14.82548, "lng": 100.6384}, {"farm_name": "สส. ขุน สิงห์บุรี", "status": "Non-Free PRRS", "region": "Central", "province_th": "ชัยนาท", "province_en": "Chainat", "farm_type": "Fat", "population": "47000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "CPFTH สส.FAT-สิงห์บุรี", "lat": 15.18, "lng": 100.095}, {"farm_name": "สส. ขุน ท่าหลวง", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "35000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "CPFTH สส.ท่าหลวง", "lat": 14.7995, "lng": 100.6234}, {"farm_name": "ฟาร์ม 5 ไร่", "status": "Free PRRS", "region": "Central", "province_th": "สระบุรี", "province_en": "Saraburi", "farm_type": "Fat", "population": "16000", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "โครงการส่งเสริมสระบุรี", "lat": 14.5289, "lng": 100.9401}, {"farm_name": "สส. ขุน โคกเจริญ", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "0", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "ฟาร์มสุกร-MD-FAT-สส-โคกเจริญ", "lat": 14.77352, "lng": 100.6384}, {"farm_name": "สส. ขุน ชัยบาดาล", "status": "Non-Free PRRS", "region": "Central", "province_th": "ลพบุรี", "province_en": "Lopburi", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "BI", "zone": "SK4", "ship_to_name": "ฟาร์มสุกร-MD-FAT-สส-ชัยบาดาล", "lat": 14.77352, "lng": 100.6684}, {"farm_name": "ฟ.คำพราน2", "status": "Free PRRS", "region": "Central", "province_th": "สระบุรี", "province_en": "Saraburi", "farm_type": "Fat", "population": "0", "prrs_vaccine": "No Vac", "zone": "SK4", "ship_to_name": "CPFTH ฟ.คำพราน2", "lat": 14.5289, "lng": 100.8801}, {"farm_name": "ส่งเสริมขุน พัทลุง", "status": "Non-Free PRRS", "region": "South", "province_th": "พัทลุง", "province_en": "Phatthalung", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "ฟ.SL-พท-ผ-สส.สุกรขุน", "lat": 7.617, "lng": 100.02}, {"farm_name": "สส.ขุน พังงา-กระบี่", "status": "Non-Free PRRS", "region": "South", "province_th": "พังงา", "province_en": "Phang Nga", "farm_type": "Fat", "population": "60000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "Plant : 7291 BA : 2208 CPFTH ฟ.SU-กบ-สส.สุกรขุน2S", "lat": 8.451, "lng": 98.61}, {"farm_name": "ส่งเสริมขุน สุราษฎร์ธานี", "status": "Non-Free PRRS", "region": "South", "province_th": "สุราษฎร์ธานี", "province_en": "Surat Thani", "farm_type": "Fat", "population": "60000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "Plant : 5750 CPFTH ฟ.SU-สฎ-สส.สุกรขุน 1", "lat": 9.138, "lng": 99.22}, {"farm_name": "ส่งเสริมขุน นครศรีธรรมราช", "status": "Non-Free PRRS", "region": "South", "province_th": "นครศรีธรรมราช", "province_en": "Nakhon Si Thammarat", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.SU-นศ-สุกรขุน 1", "lat": 8.43, "lng": 99.87}, {"farm_name": "ส่งเสริมชุมพร", "status": "Non-Free PRRS", "region": "South", "province_th": "ชุมพร", "province_en": "Chumphon", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.SU-หส-สส.สุกรขุน2S", "lat": 10.493, "lng": 99.0}, {"farm_name": "สส.ขุนปลายพระยา", "status": "Non-Free PRRS", "region": "South", "province_th": "พังงา", "province_en": "Phang Nga", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH-สส.ขุนปลายพระยา", "lat": 8.451, "lng": 98.55}, {"farm_name": "สส.ขุนปลายพระยา", "status": "Non-Free PRRS", "region": "South", "province_th": "สุราษฎร์ธานี", "province_en": "Surat Thani", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH-สส.ขุนปลายพระยา", "lat": 9.138, "lng": 99.16}, {"farm_name": "สส.รุ่นพันธุ์ นครศรีธรรมราช", "status": "Non-Free PRRS", "region": "South", "province_th": "พัทลุง", "province_en": "Phatthalung", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH สส.นครศรีธรรมราช", "lat": 7.617, "lng": 99.96}, {"farm_name": "ฟ.นพรัตน์", "status": "Non-Free PRRS", "region": "West", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "Fat", "population": "7000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.นพรัตน์", "lat": 14.4745, "lng": 100.1477}, {"farm_name": "ฟ.ปราณบุรี2", "status": "Non-Free PRRS", "region": "West", "province_th": "ประจวบคีรีขันธ์", "province_en": "Prachuap Khiri Khan", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH-ฟ.ปราณบุรี2", "lat": 11.81, "lng": 99.58}, {"farm_name": "สส.สุพรรณบุรี", "status": "Non-Free PRRS", "region": "West", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "Fat", "population": "36000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH สส.สุพรรณบุรี", "lat": 14.50048, "lng": 100.1027}, {"farm_name": "นฐ-สส.ขุน", "status": "Non-Free PRRS", "region": "West", "province_th": "ราชบุรี", "province_en": "Ratchaburi", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.MD-นฐ-สส.ขุน", "lat": 13.5282, "lng": 99.8134}, {"farm_name": "พบ-สส.ขุน", "status": "Non-Free PRRS", "region": "West", "province_th": "เพชรบุรี", "province_en": "Phetchaburi", "farm_type": "Fat", "population": "8000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.MD-พบ-สส.ขุน", "lat": 13.111, "lng": 99.93}, {"farm_name": "ปบ-สส.ขุน", "status": "Non-Free PRRS", "region": "West", "province_th": "ประจวบคีรีขันธ์", "province_en": "Prachuap Khiri Khan", "farm_type": "Fat", "population": "16000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.MD-ปบ-สส.ขุน", "lat": 11.81, "lng": 99.52}, {"farm_name": "สส.FAT-สุพรรณบุรี 1", "status": "Non-Free PRRS", "region": "West", "province_th": "สุพรรณบุรี", "province_en": "Suphan Buri", "farm_type": "Fat", "population": "26000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH สส.FAT-สุพรรณบุรี 1", "lat": 14.44852, "lng": 100.1027}, {"farm_name": "สส.ขุน ท่าม่วง", "status": "Non-Free PRRS", "region": "West", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "Plant : 5962 ฟ.สุกร-WET-FAT-สส.ท่าม่วง", "lat": 14.0228, "lng": 99.5628}, {"farm_name": "สส.ขุน บ่อพลอย", "status": "Non-Free PRRS", "region": "West", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "Fat", "population": "60000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "Plant : 5961 ฟ.สุกร-WET-FAT-สส.บ่อพลอย", "lat": 14.04878, "lng": 99.5178}, {"farm_name": "กจ-สส.ขุน", "status": "Non-Free PRRS", "region": "West", "province_th": "กาญจนบุรี", "province_en": "Kanchanaburi", "farm_type": "Fat", "population": "60000", "prrs_vaccine": "No Vac", "zone": "SK5", "ship_to_name": "CPFTH ฟ.MD-กจ-สส.ขุน", "lat": 13.99682, "lng": 99.5178}, {"farm_name": "สส.ศรีสะเกษ", "status": "Free PRRS", "region": "LNE4", "province_th": "ศรีสะเกษ", "province_en": "Sisaket", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "สส.ศรีสะเกษ", "lat": 15.1187, "lng": 104.352}, {"farm_name": "สส.บุรีรัมย์", "status": "Non-Free PRRS", "region": "LNE3", "province_th": "บุรีรัมย์", "province_en": "Buriram", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.บุรีรัมย์", "lat": 14.993, "lng": 103.1029}, {"farm_name": "สส.พิมาย", "status": "Free PRRS", "region": "LNE2", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.พิมาย", "lat": 14.9798, "lng": 102.1277}, {"farm_name": "สส.อุบลราชธานี", "status": "Free PRRS", "region": "", "province_th": "อุบลราชธานี", "province_en": "Ubon Ratchathani", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.วารินชำราบ", "lat": 15.2286, "lng": 104.8864}, {"farm_name": "สส.กาฬสินธุ์", "status": "Non-Free PRRS", "region": "UNE2", "province_th": "กาฬสินธุ์", "province_en": "Kalasin", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.กาฬสินธุ์", "lat": 16.4314, "lng": 103.5058}, {"farm_name": "สส.สุรินทร์", "status": "Non-Free PRRS", "region": "LNE3", "province_th": "สุรินทร์", "province_en": "Surin", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.สุรินทร์", "lat": 14.8824, "lng": 103.496}, {"farm_name": "สส.ร้อยเอ็ด", "status": "Non-Free PRRS", "region": "LNE1", "province_th": "ร้อยเอ็ด", "province_en": "Roi Et", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-รอ-สส.-สุกรขุน โครงการส่งเสริมสุกรขุน", "lat": 16.0538, "lng": 103.652}, {"farm_name": "สส.นครราชสีมา", "status": "Non-Free PRRS", "region": "LNE2", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "Fat", "population": "80000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-นม-สส.-สุกรขุน", "lat": 15.00578, "lng": 102.0827}, {"farm_name": "สส.เลย", "status": "Non-Free PRRS", "region": "UNE3", "province_th": "เลย", "province_en": "Loei", "farm_type": "Fat", "population": "10000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-ลย-สส.-สุกรขุน", "lat": 17.486, "lng": 101.7223}, {"farm_name": "สส.ยโสธร", "status": "Free PRRS", "region": "LNE1", "province_th": "ยโสธร", "province_en": "Yasothon", "farm_type": "Fat", "population": "80000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-ยส-สส.-สุกรขุน", "lat": 15.7922, "lng": 104.1451}, {"farm_name": "สส.ขอนแก่น", "status": "Non-Free PRRS", "region": "UNE2", "province_th": "ขอนแก่น", "province_en": "Khon Kaen", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-ขก-สส.-สุกรขุน โครงการส่งเสริมสุกรขุนแก่น", "lat": 16.4322, "lng": 102.8536}, {"farm_name": "สส.หนองบัวลำภู", "status": "Free PRRS", "region": "UNE3", "province_th": "หนองบัวลำภู", "province_en": "Nong Bua Lamphu", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.หนองบัวลำภู", "lat": 17.2218, "lng": 102.426}, {"farm_name": "สส.บึงกาฬ", "status": "Non-Free PRRS", "region": "UNE4", "province_th": "บึงกาฬ", "province_en": "Bueng Kan", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.บึงกาฬ", "lat": 18.27, "lng": 103.6266}, {"farm_name": "สส.โชคชัย", "status": "Free PRRS", "region": "LNE2", "province_th": "นครราชสีมา", "province_en": "Nakhon Ratchasima", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.FAT-โชคชัย", "lat": 14.95382, "lng": 102.0827}, {"farm_name": "สส.พิบูลมังสาหาร", "status": "Free PRRS", "region": "", "province_th": "อุบลราชธานี", "province_en": "Ubon Ratchathani", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.FAT-พิบูลมังสาหาร", "lat": 15.2286, "lng": 104.8264}, {"farm_name": "สส.อำนาจเจริญ", "status": "Free PRRS", "region": "LNE1", "province_th": "อำนาจเจริญ", "province_en": "Amnat Charoen", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.อำนาจเจริญ", "lat": 15.8656, "lng": 104.6097}, {"farm_name": "สส.บ้านผือ-อด", "status": "Non-Free PRRS", "region": "UNE1", "province_th": "อุดรธานี", "province_en": "Udon Thani", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "Plant : 5669 NE-สส-FAT-บ้านผือ-อด", "lat": 17.3647, "lng": 102.8459}, {"farm_name": "สส.วานรนิวาส-สน", "status": "Non-Free PRRS", "region": "UNE4", "province_th": "สกลนคร", "province_en": "Sakon Nakhon", "farm_type": "Fat", "population": "80000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "Plant : 5966 NE-สส-FAT-วานรนิวาส-สน", "lat": 17.1545, "lng": 104.1648}, {"farm_name": "สส.กันทรลักษ์", "status": "Free PRRS", "region": "LNE4", "province_th": "ศรีสะเกษ", "province_en": "Sisaket", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "สส-กันทรลักษ์", "lat": 15.1187, "lng": 104.292}, {"farm_name": "สส.แก้งคร้อ", "status": "Non-Free PRRS", "region": "UNE2", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH-NE-สส.-FAT-แก้งคร้อ-ชย", "lat": 15.8068, "lng": 102.061}, {"farm_name": "สส.หนองสองห้อง", "status": "Non-Free PRRS", "region": "UNE1", "province_th": "หนองคาย", "province_en": "Nong Khai", "farm_type": "Fat", "population": "20000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH-NE-สส-FAT-หนองสองห้อง-นค", "lat": 17.83, "lng": 102.7712}, {"farm_name": "สส.หนองคาย", "status": "Non-Free PRRS", "region": "UNE1", "province_th": "หนองคาย", "province_en": "Nong Khai", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "Plant : 5873 BA:2205 CPFTH ฟ.NE-นค-สส.-สุกรุขุน", "lat": 17.85598, "lng": 102.7262}, {"farm_name": "สส.ชัยภูมิ", "status": "Non-Free PRRS", "region": "UNE3", "province_th": "ชัยภูมิ", "province_en": "Chaiyaphum", "farm_type": "Fat", "population": "48000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.ชัยภูมิ", "lat": 15.8068, "lng": 102.001}, {"farm_name": "สส.สกลนคร", "status": "Non-Free PRRS", "region": "UNE4", "province_th": "สกลนคร", "province_en": "Sakon Nakhon", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "Plant : 6248 BA : 2205 CPFTH สส.สกลนคร", "lat": 17.1545, "lng": 104.1048}, {"farm_name": "สส.อุดรธานี", "status": "Non-Free PRRS", "region": "UNE1", "province_th": "อุดรธานี", "province_en": "Udon Thani", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "Plant : 5874 BA : 2205 CPFTH ฟ.NE-อด-สส.-สุกรขุน", "lat": 17.3647, "lng": 102.7859}, {"farm_name": "สส.ชุมแพ", "status": "Free PRRS", "region": "UNE2", "province_th": "ขอนแก่น", "province_en": "Khon Kaen", "farm_type": "Fat", "population": "30000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH สส.ชุมแพ", "lat": 16.4322, "lng": 102.7936}, {"farm_name": "สส.มหาสารคาม", "status": "Non-Free PRRS", "region": "UNE2", "province_th": "มหาสารคาม", "province_en": "Maha Sarakham", "farm_type": "Fat", "population": "60000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH ฟ.NE-มค-สส.-สุกร", "lat": 16.185, "lng": 103.3005}, {"farm_name": "สส.โพนพิสัย", "status": "Free PRRS", "region": "UNE4", "province_th": "หนองคาย", "province_en": "Nong Khai", "farm_type": "Fat", "population": "40000", "prrs_vaccine": "No Vac", "zone": "SK7", "ship_to_name": "CPFTH-สส.โพนพิสัย", "lat": 17.80402, "lng": 102.7262}];
+  const FAT_TERCILE_SMALL = 20000;   // < small  cutoff
+  const FAT_TERCILE_MEDIUM = 38000;  // < medium cutoff, else large
+
+  // Only two statuses for fat: Free PRRS (grey) and Non-Free PRRS (yellow)
+  const FAT_COLORS = {
+    'Free PRRS':      { fill: '#808B96', stroke: '#5D6D7E', cls: 'free'   },
+    'Non-Free PRRS':  { fill: '#FACC15', stroke: '#CA8A04', cls: 'active' }
+  };
+
+  function fatSizePx(pop) {
+    if (pop >= FAT_TERCILE_MEDIUM) return 18;  // large
+    if (pop >= FAT_TERCILE_SMALL)  return 13;  // medium
+    return 9;                                   // small (incl. 0/unknown)
+  }
+
+  function makeSquareIcon(status, pop) {
+    const c = FAT_COLORS[status] || FAT_COLORS['Non-Free PRRS'];
+    const size = fatSizePx(pop);
+    const html = `<div style="
+      width:${size}px;height:${size}px;
+      background:${c.fill};
+      border:1.5px solid ${c.stroke};
+      box-shadow:0 1px 2px rgba(0,0,0,0.35);
+      box-sizing:border-box;
+    "></div>`;
+    return L.divIcon({
+      html: html,
+      className: 'fat-square-icon',
+      iconSize: [size, size],
+      iconAnchor: [size/2, size/2]
+    });
+  }
+
+  const fatMarkersByStatus = { 'Free PRRS': [], 'Non-Free PRRS': [] };
+
+  // Draw Non-Free first (so Free/grey sits on top for visibility — actually grey below yellow works better)
+  ['Non-Free PRRS', 'Free PRRS'].forEach(status => {
+    FAT_FARMS.filter(f => f.status === status).forEach(f => {
+      const pop = parsePop(f.population);
+      const icon = makeSquareIcon(status, pop);
+      const marker = L.marker([f.lat, f.lng], { icon: icon, riseOnHover: true });
+      const c = FAT_COLORS[status];
+      const popup = `
+        <div>
+          <b>${f.farm_name}</b>
+          <span class="pill ${c.cls}">${status}</span>
+          <span style="margin-left:4px;padding:1px 6px;border-radius:10px;font-size:11px;background:#E0E7FF;color:#3730A3;font-weight:700;">FAT</span><br>
+          <span style="color:#6b7280;font-size:12px;">Zone ${f.zone} · ${f.region}</span><br>
+          <b>Ship-to:</b> ${f.ship_to_name || 'n/a'}<br>
+          <b>Province:</b> ${f.province_en} (${f.province_th})<br>
+          <b>Fat-pig population:</b> ${f.population || 'n/a'}<br>
+          <b>PRRS vaccine:</b> ${f.prrs_vaccine || 'n/a'}
+        </div>`;
+      marker.bindPopup(popup);
+      marker.addTo(map);
+      fatMarkersByStatus[status].push(marker);
+    });
+  });
+
+  // Replace the old legend with a richer one that includes both shapes
+  map.removeControl(legend);
+  const legend2 = L.control({ position: 'bottomright' });
+  legend2.onAdd = function() {
+    const div = L.DomUtil.create('div', 'map-legend');
+    div.innerHTML = `
+      <div style="font-weight:700; margin-bottom:6px;">Sow farms (circles) — PRRS</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#DC2626;border:1px solid #991B1B;"></span> Unstable</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#FACC15;border:1px solid #CA8A04;"></span> Active</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#6BBF7B;border:1px solid #3E8E5A;"></span> Inactive</div>
+      <div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#808B96;border:1px solid #5D6D7E;"></span> Free PRRS</div>
+      <div style="font-weight:700; margin-top:8px; margin-bottom:4px; border-top:1px solid #e5e7eb; padding-top:6px;">Sow circle size (head)</div>
+      <div class="row"><span style="width:22px;height:22px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Large ≥ 3,500</div>
+      <div class="row"><span style="width:16px;height:16px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Medium 1,500–3,499</div>
+      <div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#cbd5e1;border:1px solid #64748b;display:inline-block;"></span> Small &lt; 1,500</div>
+      <div style="font-weight:700; margin-top:8px; margin-bottom:4px; border-top:1px solid #e5e7eb; padding-top:6px;">Fat farms (squares) — PRRS</div>
+      <div class="row"><span style="width:12px;height:12px;background:#808B96;border:1px solid #5D6D7E;display:inline-block;"></span> Free PRRS</div>
+      <div class="row"><span style="width:12px;height:12px;background:#FACC15;border:1px solid #CA8A04;display:inline-block;"></span> Non-Free PRRS</div>
+      <div style="font-weight:700; margin-top:8px; margin-bottom:4px; border-top:1px solid #e5e7eb; padding-top:6px;">Fat square size (head)</div>
+      <div class="row"><span style="width:18px;height:18px;background:#e5e7eb;border:1px solid #64748b;display:inline-block;"></span> Large ≥ ${FAT_TERCILE_MEDIUM.toLocaleString()}</div>
+      <div class="row"><span style="width:13px;height:13px;background:#e5e7eb;border:1px solid #64748b;display:inline-block;"></span> Medium ${FAT_TERCILE_SMALL.toLocaleString()}–${(FAT_TERCILE_MEDIUM-1).toLocaleString()}</div>
+      <div class="row"><span style="width:9px;height:9px;background:#e5e7eb;border:1px solid #64748b;display:inline-block;"></span> Small &lt; ${FAT_TERCILE_SMALL.toLocaleString()}</div>
+    `;
+    return div;
+  };
+  legend2.addTo(map);
+
+  // --- Filter button wiring for fat farms ---
+  document.querySelectorAll('#fatControls .filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#fatControls .filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const cls = { 'Free PRRS':'free','Non-Free PRRS':'active','all':'all','none':'none' }[btn.dataset.filter];
+      btn.classList.add(cls);
+      const filter = btn.dataset.filter;
+      Object.keys(fatMarkersByStatus).forEach(status => {
+        fatMarkersByStatus[status].forEach(m => {
+          const shouldShow = (filter === 'all') || (status === filter);
+          const hide = (filter === 'none');
+          if (!hide && shouldShow) { if (!map.hasLayer(m)) m.addTo(map); }
+          else { if (map.hasLayer(m)) map.removeLayer(m); }
+        });
+      });
+    });
+  });
+
+</script>
+</body>
+</html>
